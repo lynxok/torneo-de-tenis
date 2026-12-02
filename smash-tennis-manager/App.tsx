@@ -270,18 +270,50 @@ const AppContent = () => {
   };
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      if (session) {
-        fetchProfile(session.user.id);
-        checkUrlRedirects();
-      } else {
-        checkUnauthUrlRedirects();
-        setLoading(false);
-      }
-    });
+    let isMounted = true;
+    let bootSettled = false;
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const finishUnauthBoot = () => {
+      if (!isMounted || bootSettled) return;
+      bootSettled = true;
+      window.clearTimeout(bootTimeoutId);
+      checkUnauthUrlRedirects();
+      setLoading(false);
+    };
+
+    const bootTimeoutId = window.setTimeout(() => {
+      if (!isMounted || bootSettled) return;
+      console.warn('[Auth Boot] Session verification timed out, exiting loading state.');
+      finishUnauthBoot();
+    }, 8000);
+
+    supabase.auth.getSession()
+      .then(({ data: { session }, error }) => {
+        if (!isMounted) return;
+        if (error) {
+          console.warn('[Auth Boot] getSession error:', error.message);
+        }
+        setSession(session ?? null);
+        if (session) {
+          checkUrlRedirects();
+          fetchProfile(session.user.id).finally(() => {
+            bootSettled = true;
+            window.clearTimeout(bootTimeoutId);
+          });
+        } else {
+          finishUnauthBoot();
+        }
+      })
+      .catch((err) => {
+        console.error('[Auth Boot] getSession failed:', err);
+        finishUnauthBoot();
+      });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isMounted) return;
+      if (event === 'INITIAL_SESSION' && !session && bootSettled) return;
+      bootSettled = true;
+      window.clearTimeout(bootTimeoutId);
       setSession(session);
       if (session) {
         fetchProfile(session.user.id);
@@ -311,6 +343,8 @@ const AppContent = () => {
     window.addEventListener('popstate', handlePopState);
 
     return () => {
+      isMounted = false;
+      window.clearTimeout(bootTimeoutId);
       subscription.unsubscribe();
       window.removeEventListener('popstate', handlePopState);
     };

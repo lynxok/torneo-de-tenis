@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smash-tennis-v1.7.10';
+const CACHE_NAME = 'smash-tennis-v1.7.11';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -48,8 +48,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Do not cache Supabase API calls or non-GET requests
-  if (event.request.method !== 'GET' || url.hostname.includes('supabase.co')) {
+  // Do not cache non-HTTP(S), Supabase API calls, or non-GET requests
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || event.request.method !== 'GET' || url.hostname.includes('supabase.co')) {
     return;
   }
 
@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy).catch(() => {}));
           }
           return networkResponse;
         })
@@ -84,8 +84,10 @@ self.addEventListener('fetch', (event) => {
       const fetchPromise = fetch(event.request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
+            // Clone synchronously before returning the response to the page
+            const copy = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, networkResponse.clone());
+              cache.put(event.request, copy).catch(() => {});
             });
           }
           return networkResponse;
